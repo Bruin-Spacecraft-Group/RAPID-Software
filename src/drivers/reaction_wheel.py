@@ -67,7 +67,7 @@ class ReactionWheel:
             self.diro.value = False  # counterclockwise
             self.unsoll.duty_cycle = dc
 
-    def set_speed_pc(self, pc):
+    def set_speed_pc(self, pc: int):
         """
         Sets speed by percentage and direction.
         Positive values clockwise, Negative values anticlockwise
@@ -78,7 +78,7 @@ class ReactionWheel:
 
         self.set_speed((pc / 100) * maxs)
 
-    def get_real_speed(self) -> float:
+    def get_real_rpm(self) -> float:
         """
         Reads hall sensors to gauge the real speed the motor is spinning at in rpm
 
@@ -88,12 +88,21 @@ class ReactionWheel:
         rpm = self.fg.value * 60 / self.FG_PULSES_PER_REVOLUTION
         return rpm if self.get_direction() else -rpm
 
-    def get_expected_speed(self) -> float:
+    def get_expected_rpm(self, est_load) -> float:
         """
-        Returns the expected speed of the motor in rpm based on the duty cycle
+        Returns the expected inertial speed of the motor in rpm based on the duty cycle
+        and estimated load (in milli N*m)
 
         Returns result in rpm
         """
 
         maxs = 2**16 - 1
-        return (self.unsoll.duty_cycle / maxs) * 40000  # 10k rpm is the max speed of the motor
+
+        # no-load speed curve
+        n0 = 14_900
+        max_rpm = 40_000
+        grad = 17_423 # gradient of linear curve
+
+        n = max(0, min(n0 - grad*est_load, max_rpm)) # caps off between 0, 40,000
+
+        return (self.unsoll.duty_cycle / maxs) * n

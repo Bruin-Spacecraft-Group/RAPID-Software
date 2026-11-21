@@ -25,6 +25,6 @@ if __name__ == "__main__":
 
     while True:
         sc.set_speed(int((speed/100)*2**16))
-        rps = sc.get_expected_speed()/60
-        f = sc.get_real_speed() # this is still configured to give raw Hz data
+        rps = sc.get_expected_rpm()/60
+        f = sc.get_real_rpm() # this is still configured to give raw Hz data
         print(f/rps)
