@@ -85,7 +85,7 @@ class ReactionWheel:
         Returns result in rpm
         """
 
-        rpm = self.fg.frequency * 60 / self.FG_PULSES_PER_REVOLUTION
+        rpm = self.fg.value * 60 / self.FG_PULSES_PER_REVOLUTION
         return rpm if self.get_direction() else -rpm
 
     def get_expected_speed(self) -> float:
@@ -96,4 +96,4 @@ class ReactionWheel:
         """
 
         maxs = 2**16 - 1
-        return (self.unsoll.duty_cycle / maxs) * 14900 / 60  # 10k rpm is the max speed of the motor
+        return (self.unsoll.duty_cycle / maxs) * 40000  # 10k rpm is the max speed of the motor
