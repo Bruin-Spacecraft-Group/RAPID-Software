@@ -4,8 +4,7 @@ Driver module for the 1509T012B reaction wheel motor using the SC 1801 P speed c
 
 import pwmio
 import digitalio
-
-# import frequencyio
+import frequencyio
 
 
 class ReactionWheel:
@@ -13,14 +12,16 @@ class ReactionWheel:
     Reaction wheel class that includes speed controller
     """
 
+    # SC 1801 P FG configured for a sensored BL motor: 3 pulses per revolution.
+    FG_PULSES_PER_REVOLUTION = 3
+
     def __init__(self, unsoll, diro, fg):
         self.unsoll = pwmio.PWMOut(unsoll)
         # Digital In - Directional
         self.diro = digitalio.DigitalInOut(diro)
         self.diro.direction = digitalio.Direction.OUTPUT
-        # Digital Out - Frequency out
-        self.fg = fg
-        # self.fg = frequencyio.FrequencyIn(fg)
+        # Frequency output from the speed controller
+        self.fg = frequencyio.FrequencyIn(fg)
 
     def get_speed(self) -> float:
         """
@@ -32,6 +33,17 @@ class ReactionWheel:
         dire = 1 if self.get_direction() else -1
 
         return dire * self.unsoll.duty_cycle
+
+    def get_speed_pc(self) -> float:
+        """
+        Returns the duty cycle value of the motor as a percentage (-100 to 100)
+
+        Returns Positive if Clockwise, Negative if Counterclockwise
+        """
+
+        dire = 1 if self.get_direction() else -1
+
+        return dire * (self.unsoll.duty_cycle / (2**16 - 1)) * 100
 
     def get_direction(self):
         """
@@ -73,6 +85,15 @@ class ReactionWheel:
         Returns result in rpm
         """
 
-        # TODO: Use frequencyio (waiting on it) and reference data sheet to calculate real speed
+        rpm = self.fg.frequency * 60 / self.FG_PULSES_PER_REVOLUTION
+        return rpm if self.get_direction() else -rpm
 
-        return self.fg.value
+    def get_expected_speed(self) -> float:
+        """
+        Returns the expected speed of the motor in rpm based on the duty cycle
+
+        Returns result in rpm
+        """
+
+        maxs = 2**16 - 1
+        return (self.unsoll.duty_cycle / maxs) * 14900 / 60  # 10k rpm is the max speed of the motor
