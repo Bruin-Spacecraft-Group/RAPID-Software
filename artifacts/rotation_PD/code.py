@@ -28,7 +28,7 @@ if __name__ == "__main__":
 
         # Calculate current angle
         dt = (current_time - prev_time) / 1e9
-        current_speed = my_motor.get_real_speed() * 60  # Convert from rpm to rps
+        current_speed = my_motor.get_real_rpm() * 60  # Convert from rpm to rps
         est_angle += current_speed * dt
 
         current_error = DESIRED_ANGLE - est_angle
