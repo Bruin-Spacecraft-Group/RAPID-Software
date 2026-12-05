@@ -25,6 +25,10 @@ if __name__ == "__main__":
 
     while True:
         sc.set_speed(int((speed/100)*2**16))
-        rps = sc.get_expected_rpm()/60
-        f = sc.get_real_rpm() # this is still configured to give raw Hz data
-        print(f/rps)
+
+        # expected RPM at inertial speed (after acceleration)
+        e0 = sc.get_expected_rpm(0)
+
+        # RPM from frequencyio
+        r = sc.get_real_rpm()
+        print(f"expected RPM: {e0} \nreal RPM: {r}")
