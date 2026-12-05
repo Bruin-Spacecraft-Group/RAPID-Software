@@ -78,128 +78,142 @@ def tle_checksum(body):
             total += 1
     return total % 10
 
-def _validate(line1, line2):
-    """Check length, line numbers, checksums, matching catalog numbers, and malformed entries."""
+def _is_digits(value):
+    return bool(value) and all(char in _DIGITS for char in value)
+
+
+def _check_separators(line, indexes, line_num):
+    for index in indexes:
+        if line[index] != " ":
+            raise ValueError(
+                f"line {line_num}: expected separator at column {index + 1}"
+            )
+
+
+def _parse_integer_field(field, label, allow_blank=False):
+    value = field.lstrip(" ")
+    if field != " " * (len(field) - len(value)) + value:
+        raise ValueError(f"{label}: invalid integer field")
+    if not value and allow_blank:
+        return 0
+    if not _is_digits(value):
+        raise ValueError(f"{label}: invalid integer field")
+    return int(value)
+
+
+def _parse_decimal_field(field, fractional_digits, max_integer_digits, label):
+    value = field.lstrip(" ")
+    if field != " " * (len(field) - len(value)) + value:
+        raise ValueError(f"{label}: invalid decimal field")
+    if value.count(".") != 1:
+        raise ValueError(f"{label}: invalid decimal field")
+    whole, fraction = value.split(".", 1)
+    if (not 1 <= len(whole) <= max_integer_digits or
+            len(fraction) != fractional_digits or
+            not _is_digits(whole) or not _is_digits(fraction)):
+        raise ValueError(f"{label}: invalid decimal field")
+    return float(value)
+
+
+def _validate_line_framing(line1, line2):
     if not isinstance(line1, str) or not isinstance(line2, str):
         raise ValueError("TLE lines must be strings")
 
-    for n, line in ((1, line1), (2, line2)):
+    for line_num, line in ((1, line1), (2, line2)):
         if len(line) != 69:
-            raise ValueError(f"line {n}: expected 69 chars, got {len(line)}")
-        if line[0] != str(n) or line[1] != " ":
-            raise ValueError(f"line {n}: bad line number")
+            raise ValueError(
+                f"line {line_num}: expected 69 chars, got {len(line)}"
+            )
+        if line[0] != str(line_num) or line[1] != " ":
+            raise ValueError(f"line {line_num}: bad line number")
         if line[68] not in _DIGITS or tle_checksum(line[:68]) != int(line[68]):
-            raise ValueError(f"line {n}: checksum mismatch")
+            raise ValueError(f"line {line_num}: checksum mismatch")
 
-    def digits(value):
-        return bool(value) and all(char in _DIGITS for char in value)
 
-    def check_separators(line, indexes, n):
-        for index in indexes:
-            if line[index] != " ":
-                raise ValueError(
-                    f"line {n}: expected separator at column {index + 1}"
-                )
-
-    def parse_integer_field(field, label, allow_blank=False):
-        value = field.lstrip(" ")
-        if field != " " * (len(field) - len(value)) + value:
-            raise ValueError(f"{label}: invalid integer field")
-        if not value and allow_blank:
-            return 0
-        if not digits(value):
-            raise ValueError(f"{label}: invalid integer field")
-        return int(value)
-
-    def parse_decimal_field(field, fractional_digits, max_integer_digits, label):
-        value = field.lstrip(" ")
-        if field != " " * (len(field) - len(value)) + value:
-            raise ValueError(f"{label}: invalid decimal field")
-        if value.count(".") != 1:
-            raise ValueError(f"{label}: invalid decimal field")
-        whole, fraction = value.split(".", 1)
-        if (not 1 <= len(whole) <= max_integer_digits or
-                len(fraction) != fractional_digits or
-                not digits(whole) or not digits(fraction)):
-            raise ValueError(f"{label}: invalid decimal field")
-        return float(value)
-
-    check_separators(line1, (8, 17, 32, 43, 52, 61, 63), 1)
-    check_separators(line2, (7, 16, 25, 33, 42, 51), 2)
-
+def _validate_catalogs(line1, line2):
     for line in (line1, line2):
         catalog = line[2:7]
         is_alpha5 = (
-            catalog[0] in "ABCDEFGHJKLMNPQRSTUVWXYZ" and digits(catalog[1:])
+            catalog[0] in "ABCDEFGHJKLMNPQRSTUVWXYZ" and _is_digits(catalog[1:])
         )
-        if not (digits(catalog) or is_alpha5):
+        if not (_is_digits(catalog) or is_alpha5):
             raise ValueError("invalid catalog number")
     if line1[2:7] != line2[2:7]:
         raise ValueError("catalog number mismatch between lines")
 
-    if line1[7] not in (" ", "U", "C", "S"):
-        raise ValueError("line 1: invalid classification")
-    designator = line1[9:17]
-    if designator.strip() and (
-        not digits(designator[:5]) or
-        any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 "
-            for char in designator[5:])
-    ):
-        raise ValueError("line 1: invalid international designator")
 
+def _validate_epoch(line1):
     year_field = line1[18:20]
-    if not digits(year_field):
+    if not _is_digits(year_field):
         raise ValueError("line 1: invalid epoch year")
     year = _conv_year(year_field)
 
     day_field = line1[20:32]
-    if (day_field[3] != "." or not digits(day_field[:3]) or
-            not digits(day_field[4:])):
+    if (day_field[3] != "." or not _is_digits(day_field[:3]) or
+            not _is_digits(day_field[4:])):
         raise ValueError("line 1: invalid epoch day")
-    epoch_day = int(day_field[:3])
     max_epoch_day = 366 if _is_leap(year) else 365
-    if not 1 <= epoch_day <= max_epoch_day:
+    if not 1 <= int(day_field[:3]) <= max_epoch_day:
         raise ValueError(f"line 1: epoch day invalid for {year}")
 
+
+def _validate_drag_and_derivatives(line1):
     derivative = line1[33:43]
     if (derivative[0] not in " +-"
             or derivative[1] != "."
-            or not digits(derivative[2:])):
+            or not _is_digits(derivative[2:])):
         raise ValueError("line 1: invalid mean motion derivative")
     float(derivative)
 
     for field, label in ((line1[44:52], "second derivative"),
                          (line1[53:61], "BSTAR")):
         if (field[0] not in " +-"
-                or not digits(field[1:6])
+                or not _is_digits(field[1:6])
                 or field[6] not in "+-"
-                or not digits(field[7])):
+                or not _is_digits(field[7])):
             raise ValueError(f"line 1: invalid {label} field")
         _parse_float(field)
 
-    if not digits(line1[62]):
+
+def _validate_line1_fields(line1):
+    if line1[7] not in (" ", "U", "C", "S"):
+        raise ValueError("line 1: invalid classification")
+    designator = line1[9:17]
+    if designator.strip() and (
+        not _is_digits(designator[:5]) or
+        any(char not in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 "
+            for char in designator[5:])
+    ):
+        raise ValueError("line 1: invalid international designator")
+
+    _validate_epoch(line1)
+    _validate_drag_and_derivatives(line1)
+
+    if not _is_digits(line1[62]):
         raise ValueError("line 1: invalid ephemeris type")
-    parse_integer_field(
+    _parse_integer_field(
         line1[64:68], "line 1: element set number", allow_blank=True
     )
 
-    inclination = parse_decimal_field(
+
+def _validate_line2_fields(line2):
+    inclination = _parse_decimal_field(
         line2[8:16], 4, 3, "line 2: inclination"
     )
-    raan = parse_decimal_field(line2[17:25], 4, 3, "line 2: RAAN")
-    if not digits(line2[26:33]):
+    raan = _parse_decimal_field(line2[17:25], 4, 3, "line 2: RAAN")
+    if not _is_digits(line2[26:33]):
         raise ValueError("line 2: invalid eccentricity")
     eccentricity = int(line2[26:33]) / 10000000.0
-    argument = parse_decimal_field(
+    argument = _parse_decimal_field(
         line2[34:42], 4, 3, "line 2: argument of perigee"
     )
-    anomaly = parse_decimal_field(
+    anomaly = _parse_decimal_field(
         line2[43:51], 4, 3, "line 2: mean anomaly"
     )
-    mean_motion = parse_decimal_field(
+    mean_motion = _parse_decimal_field(
         line2[52:63], 8, 2, "line 2: mean motion"
     )
-    parse_integer_field(
+    _parse_integer_field(
         line2[63:68], "line 2: revolution number", allow_blank=True
     )
 
@@ -215,6 +229,17 @@ def _validate(line1, line2):
         raise ValueError("line 2: mean anomaly out of range")
     if mean_motion <= 0.0:
         raise ValueError("line 2: mean motion must be positive")
+
+
+def _validate(line1, line2):
+    """Check length, line numbers, checksums, matching catalog numbers, and malformed entries."""
+    _validate_line_framing(line1, line2)
+    _check_separators(line1, (8, 17, 32, 43, 52, 61, 63), 1)
+    _check_separators(line2, (7, 16, 25, 33, 42, 51), 2)
+    _validate_catalogs(line1, line2)
+    _validate_line1_fields(line1)
+    _validate_line2_fields(line2)
+
 
 def _fix_name(start, lines):
     if start < 0 or start > 1 or len(lines) != start + 2:
